@@ -1,0 +1,271 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum FieldType {
+  TEXT
+  NUMBER
+  CURRENCY
+  PERCENTAGE
+  DATE
+  BOOLEAN
+  LIST
+  LONG_TEXT
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+  ARCHIVED
+}
+
+enum RecordStatus {
+  DRAFT
+  ACTIVE
+  REVIEWED
+  ARCHIVED
+}
+
+enum EntityType {
+  CONTRACT
+  PERIOD
+  CONCEPT
+  CONCEPT_FIELD
+  CONCEPT_RECORD
+  CONCEPT_RECORD_REVISION
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  role      String   @default("operator")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  createdContracts Contract[]               @relation("ContractCreatedBy")
+  updatedContracts Contract[]               @relation("ContractUpdatedBy")
+  revisions        ConceptRecordRevision[]  @relation("RevisionCreatedBy")
+  notes            Note[]                   @relation("NoteCreatedBy")
+  attachments      Attachment[]             @relation("AttachmentCreatedBy")
+}
+
+model Contract {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  client      String?
+  description String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  createdById String?
+  updatedById String?
+
+  createdBy User? @relation("ContractCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("ContractUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  periods     Period[]
+  concepts    Concept[]
+  records     ConceptRecord[]
+  notes       Note[]
+  attachments Attachment[]
+
+  @@index([active])
+  @@index([code])
+}
+
+model Period {
+  id          String       @id @default(cuid())
+  contractId  String
+  name        String
+  startDate   DateTime
+  endDate     DateTime
+  status      PeriodStatus @default(OPEN)
+  isActive    Boolean      @default(false)
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  records  ConceptRecord[]
+
+  @@unique([contractId, name])
+  @@index([contractId, isActive])
+  @@index([contractId, status])
+}
+
+model Concept {
+  id          String   @id @default(cuid())
+  contractId  String
+  key         String
+  name        String
+  description String?
+  category    String?
+  order       Int      @default(0)
+  active      Boolean  @default(true)
+  settings    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  fields   ConceptField[]
+  records  ConceptRecord[]
+
+  @@unique([contractId, key])
+  @@index([contractId, active])
+  @@index([contractId, category])
+}
+
+model ConceptField {
+  id           String    @id @default(cuid())
+  contractId   String
+  conceptId    String
+  key          String
+  name         String
+  type         FieldType
+  required     Boolean   @default(false)
+  order        Int       @default(0)
+  description  String?
+  unit         String?
+  defaultValue Json?
+  visible      Boolean   @default(true)
+  settings     Json?
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  concept Concept              @relation(fields: [conceptId], references: [id], onDelete: Cascade)
+  options ConceptFieldOption[]
+  values  ConceptRecordValue[]
+
+  @@unique([conceptId, key])
+  @@index([contractId])
+  @@index([conceptId, active])
+}
+
+model ConceptFieldOption {
+  id        String   @id @default(cuid())
+  fieldId   String
+  label     String
+  value     String
+  order     Int      @default(0)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  field ConceptField @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+
+  @@unique([fieldId, value])
+  @@index([fieldId, active])
+}
+
+model ConceptRecord {
+  id          String       @id @default(cuid())
+  contractId  String
+  periodId    String
+  conceptId   String
+  title       String
+  status      RecordStatus @default(ACTIVE)
+  occurredAt  DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  contract  Contract                @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  period    Period                  @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  concept   Concept                 @relation(fields: [conceptId], references: [id], onDelete: Restrict)
+  values    ConceptRecordValue[]
+  revisions ConceptRecordRevision[]
+
+  @@index([contractId, periodId])
+  @@index([contractId, conceptId])
+  @@index([status])
+}
+
+model ConceptRecordValue {
+  id        String   @id @default(cuid())
+  recordId  String
+  fieldId   String
+  value     Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  record ConceptRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  field  ConceptField  @relation(fields: [fieldId], references: [id], onDelete: Restrict)
+
+  @@unique([recordId, fieldId])
+  @@index([fieldId])
+}
+
+model ConceptRecordRevision {
+  id          String   @id @default(cuid())
+  recordId    String
+  contractId  String
+  version     Int
+  status      RecordStatus
+  title       String
+  occurredAt  DateTime?
+  changeNote  String?
+  createdAt   DateTime @default(now())
+  createdById String?
+
+  record    ConceptRecord                @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  createdBy User?                        @relation("RevisionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  values    ConceptRecordValueRevision[]
+
+  @@unique([recordId, version])
+  @@index([contractId, createdAt])
+}
+
+model ConceptRecordValueRevision {
+  id         String @id @default(cuid())
+  revisionId String
+  fieldId    String
+  value      Json?
+
+  revision ConceptRecordRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@unique([revisionId, fieldId])
+  @@index([fieldId])
+}
+
+model Note {
+  id         String     @id @default(cuid())
+  contractId String
+  entityType EntityType
+  entityId   String
+  body       String
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  createdById String?
+
+  contract  Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation("NoteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([contractId, entityType, entityId])
+}
+
+model Attachment {
+  id          String     @id @default(cuid())
+  contractId  String
+  entityType  EntityType
+  entityId    String
+  fileName    String
+  contentType String?
+  url         String
+  sizeBytes   Int?
+  description String?
+  createdAt   DateTime   @default(now())
+  createdById String?
+
+  contract  Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  createdBy User?    @relation("AttachmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([contractId, entityType, entityId])
+}
